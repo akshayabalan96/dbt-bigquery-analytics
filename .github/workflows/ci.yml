@@ -50,6 +50,8 @@ jobs:
       HAS_GCP_CREDENTIALS: ${{ secrets.GCP_SA_KEY != '' }}
       GCP_PROJECT: ${{ secrets.GCP_PROJECT }}
       DBT_TARGET: ci
+      # Defaults to BigQuery sandbox mode (no DML). Set repo variable DBT_BQ_SANDBOX=false on a billed project.
+      DBT_BQ_SANDBOX: ${{ vars.DBT_BQ_SANDBOX || 'true' }}
       # Each PR gets its own datasets, dropped at the end of the run
       DBT_DATASET: dbt_ci_${{ github.event.pull_request.number || github.run_id }}
     steps:

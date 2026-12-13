@@ -128,6 +128,20 @@ dbt build                    # snapshots, models, data tests and unit tests in D
 dbt docs generate && dbt docs serve
 ```
 
+## Running for free on the BigQuery sandbox
+
+The [BigQuery sandbox](https://cloud.google.com/bigquery/docs/sandbox) needs no billing account, but it has no DML, so `MERGE` is unavailable. Set `DBT_BQ_SANDBOX=true` and the project adapts:
+
+- `fct_order_items` builds as a full table instead of an incremental merge
+- `snap_products` and `dim_products_history` are switched off
+
+Everything else, including contracts, unit tests and reconciliation tests, runs unchanged. CI uses sandbox mode by default; set the repository variable `DBT_BQ_SANDBOX=false` once the project has billing.
+
+```bash
+export DBT_BQ_SANDBOX=true
+dbt build
+```
+
 ## CI setup
 
 The workflow in `.github/workflows/ci.yml` runs on every pull request and every push to `main`:

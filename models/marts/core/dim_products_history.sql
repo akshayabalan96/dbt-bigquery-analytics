@@ -1,3 +1,5 @@
+{{ config(enabled=env_var('DBT_BQ_SANDBOX', 'false') | lower != 'true') }}
+
 -- SCD Type 2 view of products built from snap_products.
 -- Join facts on product_id and ordered_at between valid_from and valid_to
 -- to get the cost and price that applied at the time of the order.

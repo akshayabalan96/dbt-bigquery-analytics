@@ -1,6 +1,6 @@
 {{
     config(
-        materialized='incremental',
+        materialized='table' if env_var('DBT_BQ_SANDBOX', 'false') | lower == 'true' else 'incremental',
         incremental_strategy='merge',
         unique_key='order_item_id',
         on_schema_change='append_new_columns',

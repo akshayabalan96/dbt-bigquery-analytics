@@ -48,3 +48,8 @@ models:
 data_tests:
   thelook_analytics:
     +store_failures: false
+
+snapshots:
+  thelook_analytics:
+    # The BigQuery sandbox has no DML, so snapshots (which MERGE) are switched off there
+    +enabled: "{{ env_var('DBT_BQ_SANDBOX', 'false') | lower != 'true' }}"

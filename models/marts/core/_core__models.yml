@@ -1,0 +1,233 @@
+version: 2
+
+models:
+  - name: fct_orders
+    description: >
+      One row per order with item totals, revenue, margin and fulfilment timings.
+      The contract is enforced, so a column or type change fails the build
+      instead of silently breaking dashboards.
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        columns: [order_id]
+        warn_unenforced: false
+    columns:
+      - name: order_id
+        data_type: int64
+        description: Primary key.
+        constraints:
+          - type: not_null
+        data_tests: [unique]
+      - name: customer_id
+        data_type: int64
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
+      - name: order_status
+        data_type: string
+      - name: ordered_at
+        data_type: timestamp
+      - name: order_date
+        data_type: date
+      - name: shipped_at
+        data_type: timestamp
+      - name: delivered_at
+        data_type: timestamp
+      - name: returned_at
+        data_type: timestamp
+      - name: item_count
+        data_type: int64
+        description: Item count as reported on the order header.
+      - name: line_item_count
+        data_type: int64
+        description: Item count from order_items. Reconciled against item_count in tests.
+      - name: gross_merchandise_value
+        data_type: numeric
+        description: Sum of sale price for every item, including returns and cancellations.
+        data_tests: [non_negative]
+      - name: net_revenue
+        data_type: numeric
+        description: Sale price of items that were not returned or cancelled.
+        data_tests: [non_negative]
+      - name: total_cost
+        data_type: numeric
+      - name: gross_margin
+        data_type: numeric
+        description: Net revenue minus cost, for items that were not returned or cancelled.
+      - name: returned_item_count
+        data_type: int64
+      - name: days_to_ship
+        data_type: int64
+        data_tests: [non_negative]
+      - name: days_to_deliver
+        data_type: int64
+        data_tests: [non_negative]
+      - name: customer_order_number
+        data_type: int64
+        description: 1 for a customer's first order, 2 for the second, and so on.
+      - name: is_first_order
+        data_type: boolean
+
+  - name: fct_order_items
+    description: >
+      One row per order item. Incremental merge that reprocesses a trailing window
+      (var incremental_lookback_days) so late status changes like returns are captured.
+      Partitioned by day and clustered by product and customer.
+    columns:
+      - name: order_item_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+              config:
+                severity: warn
+      - name: product_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_id
+
+  - name: dim_customers
+    description: One row per customer with lifetime metrics and a value segment.
+    config:
+      contract:
+        enforced: true
+    constraints:
+      - type: primary_key
+        columns: [customer_id]
+        warn_unenforced: false
+    columns:
+      - name: customer_id
+        data_type: int64
+        description: Primary key.
+        constraints:
+          - type: not_null
+        data_tests: [unique]
+      - name: email_hash
+        data_type: string
+      - name: age
+        data_type: int64
+      - name: gender
+        data_type: string
+      - name: city
+        data_type: string
+      - name: state
+        data_type: string
+      - name: country
+        data_type: string
+      - name: acquisition_channel
+        data_type: string
+      - name: signed_up_at
+        data_type: timestamp
+      - name: first_order_at
+        data_type: timestamp
+      - name: most_recent_order_at
+        data_type: timestamp
+      - name: lifetime_orders
+        data_type: int64
+        description: Orders that were not cancelled.
+      - name: lifetime_net_revenue
+        data_type: numeric
+      - name: lifetime_gross_margin
+        data_type: numeric
+      - name: customer_segment
+        data_type: string
+        description: >
+          prospect (no orders), high_value (net revenue at or above
+          var high_value_customer_threshold), one_time, or repeat.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [prospect, one_time, repeat, high_value]
+
+  - name: dim_products
+    description: One row per product with current cost, price and list margin.
+    columns:
+      - name: product_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+      - name: list_margin_pct
+        description: (retail price - unit cost) / retail price.
+
+  - name: dim_products_history
+    description: SCD Type 2 product history from snap_products, one row per product version.
+    columns:
+      - name: product_version_id
+        data_tests: [unique, not_null]
+      - name: valid_to
+        data_tests:
+          - not_before:
+              arguments:
+                earlier_column: valid_from
+
+  - name: dim_date
+    description: Calendar dimension, one row per day.
+    columns:
+      - name: date_day
+        description: Primary key.
+        data_tests: [unique, not_null]
+
+unit_tests:
+  - name: test_customer_segment_rules
+    description: >
+      Checks every segment boundary, including that cancelled orders are ignored
+      and that a single large order makes a customer high_value.
+    model: dim_customers
+    overrides:
+      vars:
+        high_value_customer_threshold: 500
+    given:
+      - input: ref('stg_thelook__users')
+        rows:
+          - { customer_id: 1 }
+          - { customer_id: 2 }
+          - { customer_id: 3 }
+          - { customer_id: 4 }
+          - { customer_id: 5 }
+      - input: ref('fct_orders')
+        rows:
+          - { order_id: 10, customer_id: 2, order_status: complete, net_revenue: 40 }
+          - { order_id: 20, customer_id: 3, order_status: complete, net_revenue: 40 }
+          - { order_id: 21, customer_id: 3, order_status: shipped, net_revenue: 60 }
+          - { order_id: 30, customer_id: 4, order_status: complete, net_revenue: 650 }
+          - { order_id: 40, customer_id: 5, order_status: cancelled, net_revenue: 900 }
+    expect:
+      rows:
+        - { customer_id: 1, lifetime_orders: 0, customer_segment: prospect }
+        - { customer_id: 2, lifetime_orders: 1, customer_segment: one_time }
+        - { customer_id: 3, lifetime_orders: 2, customer_segment: repeat }
+        - { customer_id: 4, lifetime_orders: 1, customer_segment: high_value }
+        - { customer_id: 5, lifetime_orders: 0, customer_segment: prospect }
+
+  - name: test_order_revenue_excludes_returns
+    description: Returned and cancelled items count toward GMV but not net revenue or margin.
+    model: fct_orders
+    given:
+      - input: ref('stg_thelook__orders')
+        rows:
+          - { order_id: 1, customer_id: 7, order_status: returned, item_count: 3, ordered_at: "2026-01-01 10:00:00" }
+      - input: ref('int_order_items__enriched')
+        rows:
+          - { order_item_id: 1, order_id: 1, item_status: complete, sale_price: 100, unit_cost: 40, gross_margin: 60, net_revenue: 100, is_refunded_or_cancelled: false }
+          - { order_item_id: 2, order_id: 1, item_status: returned, sale_price: 50, unit_cost: 20, gross_margin: 30, net_revenue: 0, is_refunded_or_cancelled: true }
+          - { order_item_id: 3, order_id: 1, item_status: cancelled, sale_price: 25, unit_cost: 10, gross_margin: 15, net_revenue: 0, is_refunded_or_cancelled: true }
+    expect:
+      rows:
+        - order_id: 1
+          line_item_count: 3
+          gross_merchandise_value: 175
+          net_revenue: 100
+          gross_margin: 60
+          returned_item_count: 1
+          is_first_order: true

@@ -1,0 +1,12 @@
+snapshots:
+  - name: snap_products
+    description: >
+      SCD Type 2 history of the product catalog. A new version is written whenever
+      cost, price, brand or category changes.
+    relation: ref('stg_thelook__products')
+    config:
+      schema: snapshots
+      unique_key: product_id
+      strategy: check
+      check_cols: [unit_cost, retail_price, brand, category]
+      hard_deletes: invalidate

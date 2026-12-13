@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: int_order_items__enriched
+    description: Order items joined to products and distribution centers, with gross margin and net revenue.
+    columns:
+      - name: order_item_id
+        data_tests: [unique, not_null]
+      - name: net_revenue
+        description: Sale price, or 0 when the item was returned or cancelled.
+        data_tests: [non_negative]
+
+  - name: int_sessions__funnel
+    description: One row per web session with flags for each funnel step.
+    columns:
+      - name: session_id
+        data_tests: [unique, not_null]
+      - name: session_duration_seconds
+        data_tests: [non_negative]

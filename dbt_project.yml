@@ -1,0 +1,50 @@
+name: thelook_analytics
+version: "1.0.0"
+config-version: 2
+require-dbt-version: [">=1.10.0", "<2.0.0"]
+
+profile: thelook_analytics
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # First date in the generated date dimension
+  start_date: "2019-01-01"
+  # Incremental models reprocess this many trailing days to pick up late status changes
+  incremental_lookback_days: 3
+  # Dev and CI only read this many recent days from the largest sources to keep scans cheap
+  dev_lookback_days: 90
+
+models:
+  thelook_analytics:
+    +persist_docs:
+      relation: true
+      columns: true
+    staging:
+      +materialized: view
+      +schema: staging
+      +tags: ["staging"]
+    intermediate:
+      +materialized: view
+      +schema: intermediate
+      +tags: ["intermediate"]
+    marts:
+      +materialized: table
+      +schema: marts
+      core:
+        +tags: ["core"]
+      finance:
+        +tags: ["finance"]
+      marketing:
+        +tags: ["marketing"]
+
+data_tests:
+  thelook_analytics:
+    +store_failures: false

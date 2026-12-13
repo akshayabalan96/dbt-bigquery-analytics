@@ -1,0 +1,111 @@
+name: dbt CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: dbt-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DBT_PROFILES_DIR: ./profiles
+  DO_NOT_TRACK: "1"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  lint-and-parse:
+    name: Lint and parse
+    runs-on: ubuntu-latest
+    env:
+      # dbt parse needs a project id to render the profile, but never connects
+      GCP_PROJECT: ci-placeholder
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Lint SQL
+        run: sqlfluff lint models tests snapshots
+
+      - name: Parse project
+        run: dbt parse
+
+      - name: List unit tests
+        run: dbt ls --resource-type unit_test
+
+  build:
+    name: Build and test on BigQuery
+    needs: lint-and-parse
+    runs-on: ubuntu-latest
+    env:
+      HAS_GCP_CREDENTIALS: ${{ secrets.GCP_SA_KEY != '' }}
+      GCP_PROJECT: ${{ secrets.GCP_PROJECT }}
+      DBT_TARGET: ci
+      # Each PR gets its own datasets, dropped at the end of the run
+      DBT_DATASET: dbt_ci_${{ github.event.pull_request.number || github.run_id }}
+    steps:
+      - name: Skip notice
+        if: env.HAS_GCP_CREDENTIALS != 'true'
+        run: echo "::notice::GCP_SA_KEY secret not set, so the BigQuery build is skipped. See README > CI setup."
+
+      - uses: actions/checkout@v4
+        if: env.HAS_GCP_CREDENTIALS == 'true'
+
+      - uses: actions/setup-python@v5
+        if: env.HAS_GCP_CREDENTIALS == 'true'
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install dependencies
+        if: env.HAS_GCP_CREDENTIALS == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Authenticate to Google Cloud
+        if: env.HAS_GCP_CREDENTIALS == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up gcloud
+        if: env.HAS_GCP_CREDENTIALS == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Check source freshness
+        if: env.HAS_GCP_CREDENTIALS == 'true'
+        run: dbt source freshness
+
+      - name: dbt build (snapshots, models, data tests, unit tests)
+        if: env.HAS_GCP_CREDENTIALS == 'true'
+        run: dbt build --fail-fast
+
+      - name: Generate docs
+        if: env.HAS_GCP_CREDENTIALS == 'true'
+        run: dbt docs generate
+
+      - name: Upload docs artifact
+        if: env.HAS_GCP_CREDENTIALS == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-docs
+          path: |
+            target/index.html
+            target/manifest.json
+            target/catalog.json
+            target/run_results.json
+
+      - name: Drop CI datasets
+        if: always() && env.HAS_GCP_CREDENTIALS == 'true'
+        run: |
+          for ds in $(bq ls --project_id="$GCP_PROJECT" --format=json | jq -r '.[].datasetReference.datasetId' | grep -E "^${DBT_DATASET}(_|$)"); do
+            bq rm -r -f -d "${GCP_PROJECT}:${ds}"
+          done

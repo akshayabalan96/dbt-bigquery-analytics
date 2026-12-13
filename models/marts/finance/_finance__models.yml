@@ -1,0 +1,27 @@
+version: 2
+
+models:
+  - name: mart_daily_revenue
+    description: Daily revenue, margin and return KPIs. Feeds the finance dashboard.
+    columns:
+      - name: order_date
+        description: Primary key.
+        data_tests: [unique, not_null]
+      - name: average_order_value
+        description: Net revenue per fulfilled (not cancelled) order.
+      - name: gross_margin_pct
+        description: Gross margin / net revenue.
+      - name: item_return_rate
+        description: Returned items / items sold.
+
+exposures:
+  - name: finance_kpi_dashboard
+    label: Finance KPI dashboard
+    type: dashboard
+    maturity: medium
+    description: Daily revenue, margin and returns for the finance team.
+    depends_on:
+      - ref('mart_daily_revenue')
+      - ref('dim_date')
+    owner:
+      name: Akshaya Balan

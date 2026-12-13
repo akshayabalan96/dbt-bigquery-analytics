@@ -1,0 +1,102 @@
+version: 2
+
+models:
+  - name: stg_thelook__users
+    description: Customers with PII removed. Email is SHA-256 hashed.
+    columns:
+      - name: customer_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+      - name: email_hash
+        description: SHA-256 of the lowercased, trimmed email. Never store raw email downstream.
+      - name: age
+        data_tests:
+          - non_negative
+      - name: acquisition_channel
+        description: Channel the customer signed up through.
+      - name: signed_up_at
+        data_tests: [not_null]
+
+  - name: stg_thelook__orders
+    description: One row per order. Recent days only outside prod (see limit_data_in_dev).
+    columns:
+      - name: order_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+      - name: customer_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_thelook__users')
+                field: customer_id
+      - name: order_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [processing, shipped, complete, returned, cancelled]
+      - name: item_count
+        data_tests:
+          - non_negative
+      - name: delivered_at
+        data_tests:
+          - not_before:
+              arguments:
+                earlier_column: shipped_at
+
+  - name: stg_thelook__order_items
+    description: One row per item in an order.
+    columns:
+      - name: order_item_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_tests: [not_null]
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_thelook__products')
+                field: product_id
+      - name: item_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [processing, shipped, complete, returned, cancelled]
+      - name: sale_price
+        data_tests: [not_null, non_negative]
+
+  - name: stg_thelook__products
+    description: Product catalog. Unit cost and retail price change over time and are tracked in snap_products.
+    columns:
+      - name: product_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+      - name: unit_cost
+        data_tests: [not_null, non_negative]
+      - name: retail_price
+        data_tests: [not_null, non_negative]
+
+  - name: stg_thelook__distribution_centers
+    description: Warehouses.
+    columns:
+      - name: distribution_center_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+
+  - name: stg_thelook__events
+    description: Clickstream events with IP address removed.
+    columns:
+      - name: event_id
+        description: Primary key.
+        data_tests: [unique, not_null]
+      - name: session_id
+        data_tests: [not_null]
+      - name: event_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [home, department, product, cart, purchase, cancel]
+              config:
+                severity: warn

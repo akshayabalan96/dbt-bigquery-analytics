@@ -1,0 +1,9 @@
+target/
+dbt_packages/
+logs/
+.user.yml
+*.json.key
+service-account*.json
+.env
+.venv/
+__pycache__/

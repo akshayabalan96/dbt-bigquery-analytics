@@ -31,3 +31,7 @@ aliasing = explicit
 
 [sqlfluff:rules:aliasing.column]
 aliasing = explicit
+
+[sqlfluff:templater:jinja:macros]
+# Lint-time stub: dbt provides env_var at run time
+env_var = {% macro env_var(name, default='') %}{{ default }}{% endmacro %}
